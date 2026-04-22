@@ -29,9 +29,16 @@ import { tcpServer, FileUploadHeader } from '../../src/services/TcpServerService
 import { useServerStore } from '../../src/stores/serverStore'
 import { AppMessage, FileInfo } from '../../src/protocol/messages'
 
+interface IncomingUpload {
+  fileName: string
+  received: number
+  total: number
+}
+
 export default function ServerScreen() {
   const [localIp, setLocalIp] = useState<string>('')
   const [isPowerSaving, setIsPowerSaving] = useState(false)
+  const [incomingUpload, setIncomingUpload] = useState<IncomingUpload | null>(null)
   const files = useServerStore((s) => s.files)
   const playbackState = useServerStore((s) => s.playbackState)
   const isServerRunning = useServerStore((s) => s.isServerRunning)
@@ -68,7 +75,8 @@ export default function ServerScreen() {
         handleMessage,
         handleClientConnect,
         handleClientDisconnect,
-        handleFileReceived
+        handleFileReceived,
+        handleFileProgress
       )
       setServerRunning(true)
 
@@ -104,14 +112,22 @@ export default function ServerScreen() {
 
   // ---- 파일 수신 핸들러 (컨트롤러에서 업로드) ----
 
+  const handleFileProgress = useCallback(
+    (fileName: string, received: number, total: number) => {
+      setIncomingUpload({ fileName, received, total })
+    },
+    []
+  )
+
   const handleFileReceived = useCallback(
-    (header: FileUploadHeader, data: Buffer) => {
+    async (header: FileUploadHeader, data: Buffer) => {
+      setIncomingUpload(null)
       try {
         const fileId = generateId()
         const fileName = header.fileName
 
-        // 수신된 데이터를 파일로 저장
-        writeAudioFileFromBuffer(fileId, fileName, data)
+        // 비동기로 파일 저장 — JS 스레드 블로킹 없음
+        await writeAudioFileFromBuffer(fileId, fileName, data)
 
         const fileInfo: FileInfo = {
           id: fileId,
@@ -421,6 +437,31 @@ export default function ServerScreen() {
           </View>
         )}
       </View>
+
+      {/* 파일 수신 진행률 */}
+      {incomingUpload && (
+        <View className="mx-4 mt-3 rounded-2xl bg-neutral-900 border border-neutral-800 p-4">
+          <View className="flex-row justify-between items-center mb-3">
+            <View className="flex-row items-center gap-2">
+              <Ionicons name="cloud-download" size={18} color="#fff" />
+              <Text className="text-white font-medium text-sm" numberOfLines={1}>
+                {incomingUpload.fileName}
+              </Text>
+            </View>
+            <Text className="text-white font-mono text-sm">
+              {Math.round((incomingUpload.received / incomingUpload.total) * 100)}%
+            </Text>
+          </View>
+          <View className="h-2 bg-neutral-800 rounded-full overflow-hidden">
+            <View
+              className="h-full bg-white rounded-full"
+              style={{
+                width: `${Math.round((incomingUpload.received / incomingUpload.total) * 100)}%`,
+              }}
+            />
+          </View>
+        </View>
+      )}
 
       {/* 파일 목록 */}
       <View className="flex-1 mx-4 mt-4">

@@ -19,6 +19,7 @@ class MdnsService {
   private scanZc: Zeroconf | null = null
   private isPublishing = false
   private isScanning = false
+  private lastPublishedName: string | null = null
 
   /** 네이티브 모듈 가용 여부 확인 */
   private isNativeAvailable(): boolean {
@@ -50,6 +51,7 @@ class MdnsService {
         { version: '1' }
       )
       this.isPublishing = true
+      this.lastPublishedName = deviceName
       console.log('mDNS: published service as', deviceName)
     } catch (e) {
       console.error('mDNS publish error:', e)
@@ -103,12 +105,27 @@ class MdnsService {
 
       this.scanZc.on('resolved', (service: ZeroconfService) => {
         try {
-          const address = service.addresses?.[0] ?? service.host
-          // 자기 자신 필터링
-          if (localIpToFilter && address === localIpToFilter) {
-            console.log('mDNS: filtered own device', address)
+          let isSelf = false
+          if (localIpToFilter) {
+            if (service.host === localIpToFilter) isSelf = true
+            if (service.addresses && service.addresses.includes(localIpToFilter)) {
+              isSelf = true
+            }
+          }
+          
+          // 같은 인스턴스에서 생성한 앱이 최근에 광고했던 이름이라면, 네트워크 캐시로 남은 유령(Ghost) 레코드입니다.
+          if (this.lastPublishedName && service.name === this.lastPublishedName) {
+            isSelf = true
+          }
+
+          if (isSelf) {
+            console.log('mDNS: filtered own device', service.name)
             return
           }
+
+          // IPv4 우선 선택 (형식상 . 이 포함됨, 없으면 첫번째 혹은 호스트명)
+          const address = service.addresses?.find((a) => a.includes('.')) ?? service.addresses?.[0] ?? service.host
+
           const device: DiscoveredDevice = {
             name: service.name,
             host: service.host,

@@ -2,7 +2,7 @@ import { Buffer } from 'buffer'
 import TcpSocket from 'react-native-tcp-socket'
 import { AppMessage } from '../protocol/messages'
 import { encodeFrame, encodeRawFrame, FrameParser } from '../utils/framingUtils'
-import * as FileSystem from 'expo-file-system'
+import { File as FileSystemFile, type FileHandle } from 'expo-file-system'
 
 // =============================================
 // TCP 클라이언트 서비스 (컨트롤러 모드)
@@ -110,36 +110,38 @@ class TcpClientService {
         uploadSocket.write(header)
 
         // 2) 바이너리 데이터를 청크로 분할하여 전송 (OOM 방지)
-        // 120KB = 3의 배수(Base64 깨짐 방지)
-        const CHUNK_SIZE = 120 * 1024
+        const CHUNK_SIZE = 128 * 1024
         let offset = 0
 
-        const sendNextChunk = async () => {
+        const sendNextChunk = () => {
+          let handle: FileHandle | null = null
           try {
-            while (offset < fileSize) {
-              const end = Math.min(offset + CHUNK_SIZE, fileSize)
-              const length = end - offset
+            const fileObj = new FileSystemFile(fileUri)
+            handle = fileObj.open()
+            handle.offset = offset
 
-              const base64Chunk = await FileSystem.readAsStringAsync(fileUri, {
-                encoding: 'base64',
-                position: offset,
-                length: length,
-              })
-              const chunk = Buffer.from(base64Chunk, 'base64')
+            while (offset < fileSize) {
+              const length = Math.min(CHUNK_SIZE, fileSize - offset)
+              const bytes = handle.readBytes(length)
+              const chunk = Buffer.from(bytes)
 
               const canContinue = uploadSocket.write(chunk)
-              offset = end
+              offset += length
               onProgress?.(offset, fileSize)
 
               if (!canContinue) {
+                handle.close()
                 // 버퍼가 가득 찬 경우 drain 이벤트를 기다림
                 uploadSocket.once('drain', sendNextChunk)
                 return
               }
             }
+            handle.close()
             // 모든 데이터 전송 완료
             console.log('TcpClient: file upload data sent')
+            uploadSocket.end()  // EOF 신호 전송
           } catch (e) {
+            handle?.close()
             console.error('TcpClient: error reading/sending chunk', e)
             uploadSocket.destroy()
             onComplete?.(false, '파일 읽기 오류가 발생했습니다.')

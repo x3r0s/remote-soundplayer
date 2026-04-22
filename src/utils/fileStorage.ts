@@ -1,4 +1,5 @@
 import { File, Directory, Paths } from 'expo-file-system'
+import * as LegacyFileSystem from 'expo-file-system/legacy'
 import { Buffer } from 'buffer'
 
 /** 앱 오디오 파일 저장 디렉토리 */
@@ -62,17 +63,22 @@ export function copyToAudioDir(contentUri: string, destFileName: string): string
 }
 
 /**
- * Buffer(바이너리 데이터)를 오디오 디렉토리에 파일로 저장
+ * Buffer(바이너리 데이터)를 오디오 디렉토리에 파일로 비동기 저장
  * TCP 업로드로 수신된 데이터 저장용
+ * 비동기 API를 사용해 JS 스레드 블로킹 방지
  */
-export function writeAudioFileFromBuffer(
+export async function writeAudioFileFromBuffer(
   fileId: string,
   fileName: string,
   data: Buffer
-): string {
+): Promise<string> {
   ensureAudioDir()
   const safeName = fileName.replace(/[^a-zA-Z0-9._-]/g, '_')
   const dest = new File(AUDIO_DIR, `${fileId}_${safeName}`)
-  dest.write(data.toString('base64'), { encoding: 'base64' })
+  await LegacyFileSystem.writeAsStringAsync(
+    dest.uri,
+    data.toString('base64'),
+    { encoding: LegacyFileSystem.EncodingType.Base64 }
+  )
   return dest.uri
 }

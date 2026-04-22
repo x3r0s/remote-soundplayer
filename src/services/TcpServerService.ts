@@ -24,6 +24,9 @@ export interface FileUploadHeader {
 /** 파일 수신 완료 콜백 */
 type FileReceivedHandler = (header: FileUploadHeader, data: Buffer) => void
 
+/** 파일 수신 진행 콜백 */
+type FileProgressHandler = (fileName: string, received: number, total: number) => void
+
 class TcpServerService {
   private controlServer: TcpSocket.Server | null = null
   private fileServer: TcpSocket.Server | null = null
@@ -34,7 +37,8 @@ class TcpServerService {
     onMessage: MessageHandler,
     onClientConnect: ClientEvent,
     onClientDisconnect: ClientEvent,
-    onFileReceived?: FileReceivedHandler
+    onFileReceived?: FileReceivedHandler,
+    onFileProgress?: FileProgressHandler
   ): void {
     if (this.controlServer) {
       console.warn('TcpServerService: already running')
@@ -43,7 +47,7 @@ class TcpServerService {
 
     this.startControlServer(onMessage, onClientConnect, onClientDisconnect)
     if (onFileReceived) {
-      this.startFileServer(onFileReceived)
+      this.startFileServer(onFileReceived, onFileProgress)
     }
   }
 
@@ -84,7 +88,10 @@ class TcpServerService {
   }
 
   /** 파일 전송 수신 서버 시작 */
-  private startFileServer(onFileReceived: FileReceivedHandler): void {
+  private startFileServer(
+    onFileReceived: FileReceivedHandler,
+    onFileProgress?: FileProgressHandler
+  ): void {
     this.fileServer = TcpSocket.createServer((socket) => {
       const clientId = `${socket.remoteAddress}:${socket.remotePort}`
       console.log(`File upload connection from: ${clientId}`)
@@ -106,6 +113,7 @@ class TcpServerService {
 
             if (remainder.length > 0) {
               fileBuffer = Buffer.concat([fileBuffer, remainder])
+              onFileProgress?.(header.fileName, fileBuffer.length, expectedSize)
             }
 
             // 헤더 파싱 직후 크기 확인 (0바이트 파일 또는 헤더와 데이터가 한꺼번에 온 경우)
@@ -118,6 +126,7 @@ class TcpServerService {
         } else {
           // 헤더 파싱 완료 → 바이너리 데이터 누적
           fileBuffer = Buffer.concat([fileBuffer, chunk])
+          onFileProgress?.(header.fileName, fileBuffer.length, expectedSize)
 
           if (fileBuffer.length >= expectedSize) {
             const finalData = fileBuffer.slice(0, expectedSize)

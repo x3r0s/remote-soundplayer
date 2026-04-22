@@ -39,6 +39,8 @@ export default function PlayerScreen() {
   // 업로드 상태
   const [isUploading, setIsUploading] = useState(false)
   const [uploadProgress, setUploadProgress] = useState(0)
+  // 전송 완료 후 서버 저장 대기 상태
+  const [isSaving, setIsSaving] = useState(false)
 
   const isConnected = connectionStatus === 'connected'
 
@@ -63,10 +65,9 @@ export default function PlayerScreen() {
           break
         case 'UPLOAD_COMPLETE':
           setIsUploading(false)
+          setIsSaving(false)
           setUploadProgress(0)
-          if (msg.success) {
-            // 파일 목록은 FILE_LIST 메시지로 자동 업데이트됨
-          } else {
+          if (!msg.success) {
             Alert.alert('업로드 실패', msg.error ?? '알 수 없는 오류')
           }
           break
@@ -160,6 +161,7 @@ export default function PlayerScreen() {
 
       setIsUploading(true)
       setUploadProgress(0)
+      setIsSaving(false)
 
       // TCP로 서버에 업로드 (청크 기반)
       tcpClient.uploadFile(
@@ -174,14 +176,19 @@ export default function PlayerScreen() {
         (success, error) => {
           if (!success) {
             setIsUploading(false)
+            setIsSaving(false)
             setUploadProgress(0)
             Alert.alert('업로드 실패', error ?? '알 수 없는 오류')
+          } else {
+            // 전송 완료 → 서버가 저장 중 (UPLOAD_COMPLETE 메시지 대기)
+            setIsUploading(false)
+            setIsSaving(true)
           }
-          // success의 경우 UPLOAD_COMPLETE 메시지로 처리됨
         }
       )
     } catch (e) {
       setIsUploading(false)
+      setIsSaving(false)
       setUploadProgress(0)
       console.error('Upload error:', e)
       Alert.alert('오류', `파일 업로드 실패: ${e instanceof Error ? e.message : String(e)}`)
@@ -320,7 +327,7 @@ export default function PlayerScreen() {
             <View className="flex-row justify-between items-center mb-3">
               <View className="flex-row items-center gap-2">
                 <Ionicons name="cloud-upload" size={18} color="#fff" />
-                <Text className="text-white font-medium text-sm">파일 업로드 중...</Text>
+                <Text className="text-white font-medium text-sm">파일 전송 중...</Text>
               </View>
               <Text className="text-white font-mono text-sm">{uploadProgress}%</Text>
             </View>
@@ -333,6 +340,16 @@ export default function PlayerScreen() {
           </View>
         )}
 
+        {/* 서버 저장 대기 */}
+        {isSaving && (
+          <View className="bg-neutral-900 border border-neutral-800 rounded-2xl p-4 mb-5">
+            <View className="flex-row items-center gap-3">
+              <ActivityIndicator size="small" color="#fff" />
+              <Text className="text-white font-medium text-sm">서버 저장 중...</Text>
+            </View>
+          </View>
+        )}
+
         {/* 파일 목록 헤더 */}
         <View className="flex-row items-center justify-between mb-2">
           <Text className="text-neutral-500 text-xs font-medium tracking-wide uppercase">
@@ -340,13 +357,18 @@ export default function PlayerScreen() {
           </Text>
           <TouchableOpacity
             onPress={handleUploadFile}
-            disabled={isUploading}
+            disabled={isUploading || isSaving}
             className="flex-row items-center gap-1 bg-white rounded-lg px-3 py-1.5 active:opacity-80 disabled:opacity-50"
           >
             {isUploading ? (
               <>
                 <ActivityIndicator size="small" color="#000" />
-                <Text className="text-black text-sm font-medium">업로드 중</Text>
+                <Text className="text-black text-sm font-medium">전송 중</Text>
+              </>
+            ) : isSaving ? (
+              <>
+                <ActivityIndicator size="small" color="#000" />
+                <Text className="text-black text-sm font-medium">저장 중</Text>
               </>
             ) : (
               <>
